@@ -171,7 +171,8 @@ export const telemetry = {
   /**
    * Start a fresh anonymous RUM user. The SDK keeps one anonymous ID per device, so every
    * persona logged in on one simulator would otherwise count as the same DXA user.
-   * Switching tracking off deletes the stored ID; switching it back on generates a new one.
+   * Best effort: on @splunk/otel-react-native 1.1.0 (iOS) toggling the mode was observed to keep
+   * the same ID; only a fresh app install gets a new one. See README "Digital Experience Analytics".
    */
   async newAnonymousUser(): Promise<void> {
     if (!started || config.rum.provider !== 'splunk') return;

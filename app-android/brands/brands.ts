@@ -1,4 +1,6 @@
-// Brand catalog for the logo/theme switcher — the top-15 SEA consumer banks.
+// Brand catalog for the logo/theme switcher — the top-15 SEA consumer banks, plus a
+// fictional crypto exchange. Picking a `crypto` brand swaps the whole app to the crypto
+// experience (portfolio, markets, trading) on the same backend.
 //
 // LOGOS & TRADEMARKS: these are demo *placeholders* only. We render a neutral
 // monogram (initials) in the brand's approximate palette — NOT the bank's real
@@ -20,8 +22,12 @@ export interface BrandColors {
   border: string;
 }
 
+/** `bank` = the retail-banking app; `crypto` = the crypto-exchange app (different tabs and screens). */
+export type BrandKind = 'bank' | 'crypto';
+
 export interface Brand {
   id: string;
+  kind: BrandKind;
   name: string;
   shortName: string;
   monogram: string;
@@ -44,7 +50,22 @@ function palette(primary: string, onPrimary: string, accent: string): BrandColor
   };
 }
 
-export const BRANDS: Brand[] = [
+// Dark theme for the crypto exchange; the brand colour is used for accents only.
+function darkPalette(primary: string, primaryText: string, accent: string): BrandColors {
+  return {
+    primary,
+    primaryText,
+    onPrimary: '#FFFFFF',
+    accent,
+    background: '#0B0E14',
+    surface: '#151A23',
+    text: '#E6E8EE',
+    muted: '#8A93A6',
+    border: '#252C3A',
+  };
+}
+
+const BANKS: Omit<Brand, 'kind'>[] = [
   { id: 'dbs', name: 'DBS Bank', shortName: 'DBS', monogram: 'DBS', country: 'Singapore', colors: palette('#E4002B', '#FFFFFF', '#B00020') },
   { id: 'ocbc', name: 'OCBC Bank', shortName: 'OCBC', monogram: 'OC', country: 'Singapore', colors: palette('#E60012', '#FFFFFF', '#A5000D') },
   { id: 'uob', name: 'United Overseas Bank', shortName: 'UOB', monogram: 'UOB', country: 'Singapore', colors: palette('#005EB8', '#FFFFFF', '#003F7D') },
@@ -60,6 +81,20 @@ export const BRANDS: Brand[] = [
   { id: 'bdo', name: 'BDO Unibank', shortName: 'BDO', monogram: 'BDO', country: 'Philippines', colors: palette('#00205B', '#0093D0', '#00163F') },
   { id: 'bpi', name: 'Bank of the Philippine Islands', shortName: 'BPI', monogram: 'BPI', country: 'Philippines', colors: palette('#A6192E', '#FFFFFF', '#7A1222') },
   { id: 'vietcombank', name: 'Vietcombank', shortName: 'VCB', monogram: 'VCB', country: 'Vietnam', colors: palette('#007A33', '#FFFFFF', '#005423') },
+];
+
+export const BRANDS: Brand[] = [
+  ...BANKS.map((b) => ({...b, kind: 'bank' as const})),
+  // Fictional exchange (not a real company), so there is no trademark to worry about.
+  {
+    id: 'crypto',
+    kind: 'crypto',
+    name: 'Orbit Crypto Exchange',
+    shortName: 'Orbit',
+    monogram: '₿',
+    country: 'Digital assets · crypto trading',
+    colors: darkPalette('#8B5CF6', '#A78BFA', '#22D3EE'),
+  },
 ];
 
 export function getBrand(id: string): Brand {

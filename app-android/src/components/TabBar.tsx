@@ -3,7 +3,9 @@ import {Pressable, Text, View} from 'react-native';
 import {useTheme} from '../theme/ThemeContext';
 import {useNav, type TabScreen} from '../navigation/NavContext';
 
-const ITEMS: {tab: TabScreen; label: string; glyph: string}[] = [
+type Item = {tab: TabScreen; label: string; glyph: string};
+
+const BANK_ITEMS: Item[] = [
   {tab: 'home', label: 'Home', glyph: '⌂'},
   {tab: 'accounts', label: 'Accounts', glyph: '$'},
   {tab: 'wealth', label: 'Wealth', glyph: '↗'},
@@ -11,10 +13,19 @@ const ITEMS: {tab: TabScreen; label: string; glyph: string}[] = [
   {tab: 'services', label: 'Services', glyph: '⊞'},
 ];
 
+const CRYPTO_ITEMS: Item[] = [
+  {tab: 'portfolio', label: 'Portfolio', glyph: '◕'},
+  {tab: 'markets', label: 'Markets', glyph: '↗'},
+  {tab: 'trade', label: 'Trade', glyph: '⇅'},
+  {tab: 'activity', label: 'Activity', glyph: '≡'},
+  {tab: 'profile', label: 'Profile', glyph: '☺︎'},
+];
+
 /** Bottom navigation. Switching tab resets history, so back never crosses tabs. */
 export function TabBar({current}: {current: TabScreen}) {
   const {brand} = useTheme();
   const {reset} = useNav();
+  const items = brand.kind === 'crypto' ? CRYPTO_ITEMS : BANK_ITEMS;
   return (
     <View
       style={{
@@ -25,7 +36,7 @@ export function TabBar({current}: {current: TabScreen}) {
         paddingTop: 8,
         paddingBottom: 6,
       }}>
-      {ITEMS.map((it) => {
+      {items.map((it) => {
         const active = it.tab === current;
         const color = active ? brand.colors.primaryText : brand.colors.muted;
         return (

@@ -74,9 +74,77 @@ export interface Dashboard {
   transfers: Transfer[];
 }
 
+export interface LoginResult {
+  token: string;
+  customerId: string;
+  name: string;
+  segment?: string;
+}
+
+// --- Crypto brand ---
+export interface CryptoQuote {
+  asset: string;
+  name: string;
+  priceUsd: number;
+  change24hPct: number;
+}
+
+export interface CryptoHolding {
+  asset: string;
+  quantity: number;
+  priceUsd: number;
+  valueUsd: number;
+}
+
+export interface CryptoPortfolio {
+  customerId: string;
+  totalUsd: number;
+  cashUsd: number;
+  holdings: CryptoHolding[];
+  onboarding: {kycStatus: string; registeredAt: string; firstDepositAt: string | null; firstTradeAt: string | null};
+}
+
+export interface CryptoRegistration extends LoginResult {
+  username: string;
+  country: string;
+  channel: string;
+  kycStatus: 'VERIFIED' | 'REJECTED' | 'PENDING';
+}
+
+export interface CryptoDeposit {
+  depositId: string;
+  asset: string;
+  amount: number;
+  amountUsd: number;
+  balance: number;
+  firstDeposit: boolean;
+}
+
+export interface CryptoOrder {
+  orderId: string;
+  side: 'BUY' | 'SELL';
+  asset: string;
+  quantity: number;
+  priceUsd: number;
+  notionalUsd: number;
+  feeUsd: number;
+  status: string;
+  firstTrade: boolean;
+}
+
+export interface CryptoActivityItem {
+  id: string;
+  kind: 'DEPOSIT' | 'BUY' | 'SELL';
+  asset: string;
+  quantity: number;
+  amountUsd: number;
+  detail: string;
+  createdAt: string;
+}
+
 export const api = {
   login: (username: string, password: string) =>
-    request<{token: string; customerId: string; name: string; segment?: string}>('/api/login', {method: 'POST', body: {username, password}}),
+    request<LoginResult>('/api/login', {method: 'POST', body: {username, password}}),
   dashboard: () => request<Dashboard>('/api/dashboard'),
   balance: (id: string) =>
     request<{accountId: string; balance: number; currency: string}>(`/api/accounts/${id}/balance`),
@@ -87,4 +155,13 @@ export const api = {
   setFault: (b: {service?: string; latencyMs?: number; errorRate?: number}) =>
     request('/api/admin/fault', {method: 'POST', body: b}),
   clearFault: () => request('/api/admin/fault', {method: 'DELETE'}),
+  cryptoRegister: (b: {username: string; name: string; country: string; channel: string}) =>
+    request<CryptoRegistration>('/api/crypto/register', {method: 'POST', body: b}),
+  cryptoMarket: () => request<{quotes: CryptoQuote[]; feeRate: number}>('/api/crypto/market'),
+  cryptoPortfolio: () => request<CryptoPortfolio>('/api/crypto/portfolio'),
+  cryptoActivity: () => request<{items: CryptoActivityItem[]}>('/api/crypto/activity'),
+  cryptoDeposit: (b: {method: string; asset?: string; amount: number}) =>
+    request<CryptoDeposit>('/api/crypto/deposits', {method: 'POST', body: b}),
+  cryptoOrder: (b: {side: 'BUY' | 'SELL'; asset: string; notionalUsd: number}) =>
+    request<CryptoOrder>('/api/crypto/orders', {method: 'POST', body: b}),
 };

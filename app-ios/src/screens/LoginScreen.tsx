@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {Alert, ScrollView, Text, View} from 'react-native';
 import {useAuth} from '../state/AuthContext';
 import {useTheme} from '../theme/ThemeContext';
-import {useNav} from '../navigation/NavContext';
+import {homeFor, useNav} from '../navigation/NavContext';
 import {BrandLogo} from '../components/BrandLogo';
 import {Chip, Field, LinkButton, PrimaryButton} from '../components/ui';
 import {PERSONAS} from '../data/content';
@@ -20,7 +20,7 @@ export function LoginScreen() {
     setLoading(true);
     try {
       await login(username.trim(), password);
-      reset('home');
+      reset(homeFor(brand.kind));
     } catch (e) {
       const msg = e instanceof ApiError && e.status === 401 ? 'Invalid credentials' : (e as Error).message;
       Alert.alert('Login failed', msg);
@@ -62,7 +62,10 @@ export function LoginScreen() {
       <PrimaryButton label="Log in" onPress={onLogin} loading={loading} />
 
       <View style={{marginTop: 8}}>
-        <LinkButton label="Switch bank brand" onPress={() => navigate('brands')} />
+        {brand.kind === 'crypto' ? (
+          <LinkButton label="New to crypto? Create an account" onPress={() => navigate('signup')} />
+        ) : null}
+        <LinkButton label="Switch brand" onPress={() => navigate('brands')} />
         <LinkButton label="Demo controls" onPress={() => navigate('demo')} />
       </View>
 

@@ -1,11 +1,16 @@
 import React, {createContext, useCallback, useContext, useEffect, useState} from 'react';
 import {BackHandler} from 'react-native';
 import {telemetry} from '../telemetry';
+import type {BrandKind} from '../../brands/brands';
 
-export type TabScreen = 'home' | 'accounts' | 'wealth' | 'rewards' | 'services';
+export type BankTab = 'home' | 'accounts' | 'wealth' | 'rewards' | 'services';
+export type CryptoTab = 'portfolio' | 'markets' | 'trade' | 'activity' | 'profile';
+export type TabScreen = BankTab | CryptoTab;
 export type Screen =
   | 'login'
+  | 'signup'
   | TabScreen
+  | 'deposit'
   | 'transfer'
   | 'scan'
   | 'statements'
@@ -16,12 +21,33 @@ export type Screen =
   | 'brands'
   | 'demo';
 
-export const TABS: TabScreen[] = ['home', 'accounts', 'wealth', 'rewards', 'services'];
+export const BANK_TABS: BankTab[] = ['home', 'accounts', 'wealth', 'rewards', 'services'];
+export const CRYPTO_TABS: CryptoTab[] = ['portfolio', 'markets', 'trade', 'activity', 'profile'];
+export const TABS: TabScreen[] = [...BANK_TABS, ...CRYPTO_TABS];
+
+/** Landing screen after login for a brand kind. */
+export const homeFor = (kind: BrandKind): TabScreen => (kind === 'crypto' ? 'portfolio' : 'home');
+
+// Screens that only exist in one of the two app flavours. Everything else (login, brand
+// picker, demo controls) is shared.
+const CRYPTO_ONLY: Screen[] = [...CRYPTO_TABS, 'signup', 'deposit'];
+const BANK_ONLY: Screen[] = [...BANK_TABS, 'transfer', 'scan', 'statements', 'limits', 'apply', 'fx', 'inbox'];
+
+export function screenAllowed(screen: Screen, kind: BrandKind): boolean {
+  return kind === 'crypto' ? !BANK_ONLY.includes(screen) : !CRYPTO_ONLY.includes(screen);
+}
 
 // Names reported to RUM as `screen.name`. They label the screen nodes of the DXA journey
 // map, so keep them human-readable and stable (renaming one splits its history in two).
 export const SCREEN_NAMES: Record<Screen, string> = {
   login: 'Login',
+  signup: 'Crypto Sign Up',
+  portfolio: 'Portfolio',
+  markets: 'Markets',
+  trade: 'Trade',
+  activity: 'Activity',
+  profile: 'Profile',
+  deposit: 'Deposit',
   home: 'Home',
   accounts: 'Accounts',
   wealth: 'Wealth',

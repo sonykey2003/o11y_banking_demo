@@ -26,7 +26,7 @@ const GROUPS: {title: string; rows: {glyph: string; title: string; subtitle: str
   {
     title: 'Demo',
     rows: [
-      {glyph: '◐', title: 'Switch bank brand', subtitle: 'Re-skin the app', screen: 'brands'},
+      {glyph: '◐', title: 'Switch brand', subtitle: 'Re-skin the app, or switch to the crypto exchange', screen: 'brands'},
       {glyph: '⚙︎', title: 'Demo controls', subtitle: 'Inject faults and RUM errors', screen: 'demo'},
     ],
   },
