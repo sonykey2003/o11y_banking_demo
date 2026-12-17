@@ -41,6 +41,8 @@ spec:
               value: "http://account-service:8082"
             - name: TRANSFER_URL
               value: "http://transfer-service:8083"
+            - name: CRYPTO_URL
+              value: "http://crypto-service:8084"
           resources:
             requests:
               memory: "128Mi"

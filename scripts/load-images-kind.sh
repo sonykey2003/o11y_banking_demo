@@ -7,7 +7,7 @@ set -euo pipefail
 CLUSTER="${1:-kind}"
 IMAGE_PREFIX="localhost/sea-bank-demo"
 VERSION="0.1.0"
-SERVICES=(api-gateway auth-service account-service transfer-service)
+SERVICES=(api-gateway auth-service account-service transfer-service crypto-service)
 
 for svc in "${SERVICES[@]}"; do
   echo "==> kind load docker-image ${IMAGE_PREFIX}/${svc}:${VERSION} --name ${CLUSTER}"

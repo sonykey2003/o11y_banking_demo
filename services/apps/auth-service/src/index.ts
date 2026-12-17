@@ -73,6 +73,20 @@ app.post('/login', async (req, res, next) => {
   }
 });
 
+// Internal (cluster-only, not routed by the gateway as-is): mint a session for a customer
+// another service has already identified, e.g. a crypto sign-up or a returning crypto user.
+app.post('/issue', (req, res) => {
+  const { customerId, name } = (req.body ?? {}) as { customerId?: string; name?: string };
+  if (!customerId || !name) {
+    res.status(400).json({ error: 'customerId_and_name_required' });
+    return;
+  }
+  withSpan('auth.issue', { customer_id: customerId }, () => {
+    loginCounter.add(1, { result: 'issued' });
+    res.json({ token: sign({ customerId, name }), customerId, name });
+  });
+});
+
 app.get('/session', (req, res) => {
   const auth = req.header('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';

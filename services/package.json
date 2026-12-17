@@ -13,7 +13,8 @@
     "dev:gateway": "npm run dev -w @sea-bank/api-gateway",
     "dev:auth": "npm run dev -w @sea-bank/auth-service",
     "dev:account": "npm run dev -w @sea-bank/account-service",
-    "dev:transfer": "npm run dev -w @sea-bank/transfer-service"
+    "dev:transfer": "npm run dev -w @sea-bank/transfer-service",
+    "dev:crypto": "npm run dev -w @sea-bank/crypto-service"
   },
   "engines": {
     "node": ">=20"

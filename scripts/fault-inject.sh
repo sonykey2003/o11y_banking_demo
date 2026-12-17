@@ -3,7 +3,7 @@
 # Talks to the gateway's /api/admin/fault, which fans the setting out to every service.
 #
 # Commands:
-#   latency <ms> [service]   Add fixed latency to every request (service: all|gateway|auth|account|transfer)
+#   latency <ms> [service]   Add fixed latency to every request (service: all|gateway|auth|account|transfer|crypto)
 #   error   <rate> [service] Fail a fraction [0..1] of requests with HTTP 500
 #   status                   Show current fault config across the mesh
 #   clear                    Remove all injected faults

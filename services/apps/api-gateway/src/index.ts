@@ -16,8 +16,14 @@ import {
 const AUTH_URL = env('AUTH_URL', 'http://localhost:8081');
 const ACCOUNT_URL = env('ACCOUNT_URL', 'http://localhost:8082');
 const TRANSFER_URL = env('TRANSFER_URL', 'http://localhost:8083');
+const CRYPTO_URL = env('CRYPTO_URL', 'http://localhost:8084');
 
-const DOWNSTREAM: Record<string, string> = { auth: AUTH_URL, account: ACCOUNT_URL, transfer: TRANSFER_URL };
+const DOWNSTREAM: Record<string, string> = {
+  auth: AUTH_URL,
+  account: ACCOUNT_URL,
+  transfer: TRANSFER_URL,
+  crypto: CRYPTO_URL,
+};
 
 // Forward the demo per-request handler-latency header (x-svc-latency-ms) to a downstream
 // service so ITS latency histogram — not just the gateway — reflects the injected delay.
@@ -48,6 +54,12 @@ app.get('/', (_req, res) => {
       'GET  /api/accounts/:id/transactions (Bearer token)',
       'GET  /api/transfers        (Bearer token)',
       'POST /api/transfers        (Bearer token)',
+      'POST /api/crypto/register',
+      'GET  /api/crypto/market    (Bearer token)',
+      'GET  /api/crypto/portfolio (Bearer token)',
+      'GET  /api/crypto/activity  (Bearer token)',
+      'POST /api/crypto/deposits  (Bearer token)',
+      'POST /api/crypto/orders    (Bearer token)',
       'GET|POST|DELETE /api/admin/fault',
     ],
     demoUsers: ['demo/demo', 'alice/password', 'bob/password'],
@@ -111,16 +123,68 @@ app.delete('/api/admin/fault', async (_req, res) => {
 // Gateway-level injected faults apply to the app-facing /api routes below.
 app.use('/api', faultMiddleware());
 
+const statusOf = (e: unknown): number | undefined => (e as { status?: number }).status;
+
+interface CryptoUser {
+  customerId: string;
+  name: string;
+}
+
+/** Customers who signed up in the crypto brand log back in with any password, like the personas. */
+async function cryptoLogin(username: string): Promise<unknown | null> {
+  try {
+    const u = await callJson<CryptoUser>(`${CRYPTO_URL}/users/by-username/${encodeURIComponent(username)}`);
+    const issued = await callJson<Record<string, unknown>>(`${AUTH_URL}/issue`, {
+      method: 'POST',
+      body: { customerId: u.customerId, name: u.name },
+    });
+    return { ...issued, segment: 'crypto_new' };
+  } catch (e) {
+    if (statusOf(e) === 404) return null;
+    throw e;
+  }
+}
+
 app.post('/api/login', async (req, res, next) => {
   try {
     const out = await callJson(`${AUTH_URL}/login`, { method: 'POST', body: req.body, headers: svcLatency(req) });
     res.json(out);
   } catch (e) {
-    if ((e as { status?: number }).status === 401) {
+    if (statusOf(e) === 401) {
+      try {
+        const username = String((req.body ?? {}).username ?? '').trim().toLowerCase();
+        const crypto = username ? await cryptoLogin(username) : null;
+        if (crypto) {
+          res.json(crypto);
+          return;
+        }
+      } catch (e2) {
+        next(e2);
+        return;
+      }
       res.status(401).json({ error: 'invalid_credentials' });
       return;
     }
     next(e);
+  }
+});
+
+// Crypto brand sign-up: create the customer (with KYC) in crypto-service, then sign them in.
+app.post('/api/crypto/register', async (req, res, next) => {
+  try {
+    const reg = await callJson<CryptoUser & Record<string, unknown>>(`${CRYPTO_URL}/register`, {
+      ...cryptoFaults,
+      method: 'POST',
+      body: req.body,
+      headers: cryptoDemoHeaders(req),
+    });
+    const issued = await callJson<Record<string, unknown>>(`${AUTH_URL}/issue`, {
+      method: 'POST',
+      body: { customerId: reg.customerId, name: reg.name },
+    });
+    res.status(201).json({ ...reg, ...issued, segment: 'crypto_new' });
+  } catch (e) {
+    cryptoError(e, res, next);
   }
 });
 
@@ -198,6 +262,90 @@ app.post('/api/transfers', requireAuth, async (req, res, next) => {
     res.status(202).json(out);
   } catch (e) {
     next(e);
+  }
+});
+
+// --- Crypto brand ---------------------------------------------------------------
+// Errors from crypto-service (400 invalid input, 403 KYC, 404, 409 insufficient funds, 502
+// downstream failure) are passed through with their own status and error code, without the
+// internal URL. Anything else (e.g. crypto-service unreachable) goes to the default handler.
+function cryptoError(e: unknown, res: Response, next: NextFunction): void {
+  const status = statusOf(e);
+  if (status && status >= 400 && status !== 500) {
+    if (status >= 500) log.error('crypto downstream failure', { status, error: (e as Error).message });
+    const m = /"error":"([^"]+)"/.exec((e as Error).message);
+    res.status(status).json({ error: m ? m[1] : 'crypto_request_failed' });
+    return;
+  }
+  next(e);
+}
+
+const forCustomer = (req: Request) => `customerId=${encodeURIComponent(sessionOf(req).customerId)}`;
+
+// Unlike the bank routes, crypto calls let crypto-service apply its own injected faults, so
+// `fault-inject.sh error 0.5 crypto` fails deposits and trades and the Business Journey
+// shows the conversion drop. (With target `all` the gateway's own fault applies as well.)
+const cryptoFaults = { injectFaults: true } as const;
+
+// Demo headers crypto-service acts on: forced KYC outcome and milestone partial failures.
+const cryptoDemoHeaders = (req: Request): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const h of ['x-kyc-outcome', 'x-milestone-fault']) {
+    const v = req.header(h);
+    if (v) out[h] = v;
+  }
+  return out;
+};
+
+app.get('/api/crypto/market', requireAuth, async (_req, res, next) => {
+  try {
+    res.json(await callJson(`${CRYPTO_URL}/market`, cryptoFaults));
+  } catch (e) {
+    cryptoError(e, res, next);
+  }
+});
+
+app.get('/api/crypto/portfolio', requireAuth, async (req, res, next) => {
+  try {
+    res.json(await callJson(`${CRYPTO_URL}/portfolio?${forCustomer(req)}`, { ...cryptoFaults, headers: svcLatency(req) }));
+  } catch (e) {
+    cryptoError(e, res, next);
+  }
+});
+
+app.get('/api/crypto/activity', requireAuth, async (req, res, next) => {
+  try {
+    res.json(await callJson(`${CRYPTO_URL}/activity?${forCustomer(req)}`, cryptoFaults));
+  } catch (e) {
+    cryptoError(e, res, next);
+  }
+});
+
+app.post('/api/crypto/deposits', requireAuth, async (req, res, next) => {
+  try {
+    const out = await callJson(`${CRYPTO_URL}/deposits`, {
+      ...cryptoFaults,
+      method: 'POST',
+      body: { ...(req.body ?? {}), customerId: sessionOf(req).customerId },
+      headers: { ...svcLatency(req), ...cryptoDemoHeaders(req) },
+    });
+    res.status(201).json(out);
+  } catch (e) {
+    cryptoError(e, res, next);
+  }
+});
+
+app.post('/api/crypto/orders', requireAuth, async (req, res, next) => {
+  try {
+    const out = await callJson(`${CRYPTO_URL}/orders`, {
+      ...cryptoFaults,
+      method: 'POST',
+      body: { ...(req.body ?? {}), customerId: sessionOf(req).customerId },
+      headers: { ...svcLatency(req), ...cryptoDemoHeaders(req) },
+    });
+    res.status(201).json(out);
+  } catch (e) {
+    cryptoError(e, res, next);
   }
 });
 

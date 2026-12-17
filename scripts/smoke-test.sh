@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/smoke-test.sh — End-to-end check of the SEA Bank demo backend.
-# Exercises login -> dashboard -> transfer -> (async) settlement through the gateway.
+# Exercises login -> dashboard -> transfer -> (async) settlement through the gateway,
+# then the crypto brand: sign-up -> first deposit -> first trade -> portfolio -> re-login.
 # Usage: ./scripts/smoke-test.sh
 #   Set BASE_URL to skip the auto port-forward (e.g. BASE_URL=http://localhost:8080).
 set -euo pipefail
@@ -54,6 +55,36 @@ sleep 1
 STATUS=$(curl -s "${BASE_URL}/api/transfers" -H "authorization: Bearer ${TOKEN}" \
   | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const t=JSON.parse(d).transfers[0];process.stdout.write(t?t.status:"NONE")})')
 [[ "${STATUS}" == "COMPLETED" ]] && pass "transfer settled (COMPLETED)" || fail "transfer status=${STATUS}"
+
+# Crypto brand: a brand-new customer walks the onboarding journey milestones.
+field() { node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const v=JSON.parse(d)[process.argv[1]];process.stdout.write(v===undefined?"":String(v))}catch{}})' "$1"; }
+CRYPTO_USER="smoke_$(date +%s)"
+
+echo "${c_bold}==> Crypto sign-up${c_reset}"
+REG=$(curl -s -X POST "${BASE_URL}/api/crypto/register" -H 'content-type: application/json' \
+  -d "{\"username\":\"${CRYPTO_USER}\",\"name\":\"Smoke Test\",\"country\":\"SG\",\"channel\":\"organic\"}")
+CTOKEN=$(field token <<<"${REG}")
+[[ -n "${CTOKEN}" && "$(field kycStatus <<<"${REG}")" == "VERIFIED" ]] && pass "registered $(field customerId <<<"${REG}") (KYC verified)" || fail "crypto sign-up failed: ${REG}"
+
+echo "${c_bold}==> Crypto first deposit${c_reset}"
+DEP=$(curl -s -X POST "${BASE_URL}/api/crypto/deposits" -H "authorization: Bearer ${CTOKEN}" -H 'content-type: application/json' \
+  -d '{"method":"bank_transfer","amount":500}')
+[[ "$(field firstDeposit <<<"${DEP}")" == "true" ]] && pass "first deposit recorded" || fail "deposit failed: ${DEP}"
+
+echo "${c_bold}==> Crypto first trade${c_reset}"
+ORD=$(curl -s -X POST "${BASE_URL}/api/crypto/orders" -H "authorization: Bearer ${CTOKEN}" -H 'content-type: application/json' \
+  -d '{"side":"BUY","asset":"BTC","notionalUsd":200}')
+[[ "$(field firstTrade <<<"${ORD}")" == "true" ]] && pass "first trade filled ($(field quantity <<<"${ORD}") BTC)" || fail "trade failed: ${ORD}"
+ORD2=$(curl -s -X POST "${BASE_URL}/api/crypto/orders" -H "authorization: Bearer ${CTOKEN}" -H 'content-type: application/json' \
+  -d '{"side":"BUY","asset":"ETH","notionalUsd":50}')
+[[ "$(field firstTrade <<<"${ORD2}")" == "false" ]] && pass "second trade is not a first trade" || fail "second trade: ${ORD2}"
+
+echo "${c_bold}==> Crypto portfolio + re-login${c_reset}"
+CODE=$(curl -s -o /tmp/sea-crypto.json -w '%{http_code}' "${BASE_URL}/api/crypto/portfolio" -H "authorization: Bearer ${CTOKEN}")
+[[ "${CODE}" == "200" ]] && node -e 'const d=require("/tmp/sea-crypto.json");if(!d.holdings.some(h=>h.asset==="BTC")||!d.onboarding.firstTradeAt)process.exit(1)' \
+  && pass "portfolio holds BTC and shows onboarding complete" || fail "portfolio http ${CODE}"
+RELOGIN=$(curl -s -X POST "${BASE_URL}/api/login" -H 'content-type: application/json' -d "{\"username\":\"${CRYPTO_USER}\",\"password\":\"\"}")
+[[ -n "$(field token <<<"${RELOGIN}")" ]] && pass "registered crypto customer can log in again" || fail "crypto re-login failed: ${RELOGIN}"
 
 echo ""
 echo "${c_green}${c_bold}✓ Smoke test passed.${c_reset}"

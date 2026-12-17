@@ -18,6 +18,8 @@ resources:
   - account-service/service.yaml
   - transfer-service/deployment.yaml
   - transfer-service/service.yaml
+  - crypto-service/deployment.yaml
+  - crypto-service/service.yaml
   - api-gateway/deployment.yaml
   - api-gateway/service.yaml
   - api-gateway/gateway-nodeport.yaml

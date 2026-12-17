@@ -1,9 +1,11 @@
 # SEA Bank Demo — Splunk Observability (APM + RUM)
 
-A synthetic retail-banking demo: four Node.js/TypeScript microservices and MySQL on
+A synthetic retail-banking demo: five Node.js/TypeScript microservices and MySQL on
 Kubernetes, with React Native iOS and Android apps. Built to show **Splunk APM**,
-**Database Monitoring**, **Log Observer Connect**, and **Mobile RUM** end to end,
-including on-demand latency and error injection.
+**Database Monitoring**, **Log Observer Connect**, **Mobile RUM** and **Business Journeys**
+end to end, including on-demand latency and error injection. Besides 15 bank skins, the app
+has a crypto-exchange brand with its own portfolio and trading UI (see
+[Crypto brand and Business Journeys](#crypto-brand-and-business-journeys)).
 
 All data is synthetic. No real customer data, credentials, or bank logos are used.
 
@@ -139,7 +141,7 @@ eval "$(minikube -p sea-bank-demo docker-env)"
 ./scripts/build-images.sh
 ```
 
-This produces `localhost/sea-bank-demo/{api-gateway,auth-service,account-service,transfer-service}:0.1.0`.
+This produces `localhost/sea-bank-demo/{api-gateway,auth-service,account-service,transfer-service,crypto-service}:0.1.0`.
 
 ---
 
@@ -164,7 +166,8 @@ kubectl -n sea-bank-demo create secret generic sea-bank-mysql \
 ./scripts/smoke-test.sh
 ```
 
-This runs login → dashboard → transfer → async settlement through the gateway.
+This runs login → dashboard → transfer → async settlement through the gateway, then the
+crypto brand's onboarding: sign-up → first deposit → first trade → portfolio → re-login.
 All checks must pass before you continue.
 
 To use the app yourself:
@@ -179,6 +182,7 @@ To use the app yourself:
 | auth-service | 8081 | Login and session tokens |
 | account-service | 8082 | Accounts, balances, transactions |
 | transfer-service | 8083 | Validate → create → async settle |
+| crypto-service | 8084 | Crypto brand: sign-up + KYC, wallet, deposits, market orders. Creates its own `crypto_*` tables in `bankdb` at startup |
 | mysql | 3306 | `bankdb` — accounts, transactions, transfers |
 
 Demo users: `demo/demo`, `alice/password`, `bob/password`.
@@ -222,7 +226,7 @@ and configures the collector to:
 | `transform/enrich_mysql_peer` | The mysql2 driver emits no `peer.service`, so MySQL never appears in the service map. This adds it |
 | exporters `otlp_http` + `signalfx` | `otlp_http` ships spans; `signalfx` only writes correlation dimensions |
 
-**`instrument`** — annotates the four Deployments with
+**`instrument`** — annotates the five Deployments with
 `instrumentation.opentelemetry.io/inject-nodejs`, then restarts them. The Operator injects
 the Node.js agent with `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp`, and
 `SPLUNK_METRICS_ENABLED=true` (the last one gates custom metrics — the exporter setting
@@ -512,6 +516,7 @@ Generate traffic:
 ```bash
 ./scripts/load-generator.sh --scenario mixed --duration 300
 ./scripts/load-generator.sh --scenario transfer --rps 3 --duration 120
+./scripts/load-generator.sh --scenario crypto --rps 1 --duration 600   # crypto onboarding funnels
 ```
 
 Inject faults, then watch APM error rates and latency react:
@@ -519,6 +524,7 @@ Inject faults, then watch APM error rates and latency react:
 ```bash
 ./scripts/fault-inject.sh latency 1500 all     # add 1.5s to every request
 ./scripts/fault-inject.sh error 0.3 account    # fail 30% of account-service requests
+./scripts/fault-inject.sh error 0.5 crypto     # fail half of crypto deposits/trades (journey drop-off)
 ./scripts/fault-inject.sh status               # show current fault config
 ./scripts/fault-inject.sh clear                # back to normal
 ```
@@ -588,13 +594,26 @@ payment, a promo through to an application, an abandoned transfer (*Back*), an i
 and a few tab visits. Inject `./scripts/fault-inject.sh error 0.5 transfer` so
 `transfer_failed` gets traffic.
 
-Log in as several personas, each walking a different path, so the journey map has distinct
-users. DXA counts users by the agent's anonymous user ID, which the SDK stores per device. To
-make each persona its own user, the app rotates that ID (tracking off, then on) whenever a
-different customer logs in, so logging in as `sarah` and then `ken` on one emulator produces
-two DXA users, and `ken` again stays the same user. The first login after an app launch also
-rotates, because the stored ID may belong to whoever used the app before the restart. Build
-DXA user segments on `bank.customer.segment` to compare students with affluent customers.
+Walk several different paths so the journey map has distinct users. DXA counts users by the
+agent's anonymous user ID (`user.anonymous_id`), which is tied to the **app install**. With
+`@splunk/otel-react-native` 1.1.0 the app cannot reset it: switching user tracking off and on,
+which the app still tries when a different customer logs in, keeps the same ID. Every persona on
+one simulator is therefore one DXA user. For distinct users, use separate simulators or devices, or
+reinstall the app between customers (`xcrun simctl uninstall` + `install`, or `adb uninstall` +
+`install`). Each install is a new user and a new session, so session replays don't mix customers.
+Build DXA user segments on `bank.customer.segment` to compare students with affluent customers.
+
+Two funnels in the DXA project cover the brands. Scope each by `bank.brand` on its first step,
+because the Login screen is shared:
+
+- **Crypto onboarding:** `app.ui.navigation` (`screen.name` = `Login`, `bank.brand` = `crypto`) →
+  `app.ui.navigation` (`screen.name` = `Crypto Sign Up`) → `crypto_signup_complete` →
+  `crypto_first_deposit` → `crypto_first_trade` (`crypto.asset` = `BTC`).
+- **Banking:** `login_submit` (`result` = `success`, `bank.brand` is not `crypto`) → `Home` →
+  `Transfer` → `transfer_submit` → `transfer_complete`.
+
+A sign-up keeps the visitor's anonymous user, so their Login and Sign Up screens stay joined to
+the rest of their journey.
 
 `bank.transfer.id` and `bank.transfer.amount` are also the correlation key and KPI for
 **Business Insights → Business Journeys**, which is enabled per org through the Splunk account
@@ -619,6 +638,127 @@ same version as the RUM agent. The iOS recorder ships inside the agent pod. Repl
   and can reveal parts of them again (`MaskType.ERASING`). See
   [Record React Native sessions](https://help.splunk.com/en/splunk-observability-cloud/digital-experience-monitoring/real-user-monitoring/replay-user-sessions/record-react-native-sessions).
 
+### Crypto brand and Business Journeys
+
+**Orbit Crypto Exchange** (fictional) is the last entry in the brand picker (Login → *Switch
+brand*, or Services → *Switch brand* once logged in). Picking it turns the app into a dark-themed
+crypto exchange backed by `crypto-service`:
+
+| Tab / screen | What it does |
+|---|---|
+| `Portfolio` (home) | Total balance in USD and BTC, 24h P&L, an onboarding checklist for new customers, holdings |
+| `Markets` | Simulated live prices and 24h change for BTC, ETH, SOL, XRP, DOGE, USDC |
+| `Trade` | Market buy/sell sized in USD, with price, fee (0.1%) and available balance |
+| `Activity` | Deposits and filled orders |
+| `Profile` | Deposit, switch brand, demo controls, log out |
+| `Deposit` | Bank transfer / PayNow / card (adds USD cash) or a crypto transfer (adds the coin) |
+| `Crypto Sign Up` | Login → *New to crypto? Create an account*. KYC runs inline |
+
+Every persona (`ken`, `sarah`, …) and `demo`/`alice`/`bob` already holds crypto, and their
+first deposit and trade are long done. To walk the onboarding journey, **create a new account**.
+New customers log back in with their username and any password. Prices are a deterministic
+function of time, so every pod and the app agree without a price feed.
+
+#### Business Journeys: registration → first deposit, registration → first trade
+
+Business Journeys (**Business Insights → Business Journeys**, enabled per org by the Splunk
+account team, not available in US2/US4/gov realms) map spans to business milestones and join them
+with a **correlation tag**. `crypto-service` emits one span per milestone, and the milestone spans
+are the only spans that carry `crypto.onboarding.id` (the new customer's ID, e.g. `CRY-…`). So
+one journey instance is exactly one customer's onboarding, even though each step is its own trace:
+
+| Milestone | APM span (service `crypto-service`) | When |
+|---|---|---|
+| Registered | `crypto.register` | Every sign-up (trace root: `api-gateway:/api/crypto`) |
+| KYC verified (optional step) | `crypto.kyc_verify` | Inside the sign-up trace; `crypto.kyc.status` = `VERIFIED` / `REJECTED` |
+| First deposit | `crypto.deposit.first` | Only the customer's first deposit (child of `crypto.deposit`) |
+| First trade | `crypto.trade.first` | Only the customer's first filled order (child of `crypto.trade`) |
+
+Tags on the milestone spans, for *Tag Classification*:
+
+| Tag | Classify as | Use |
+|---|---|---|
+| `crypto.onboarding.id` | Correlation | Joins the milestones of one customer |
+| `crypto.deposit.amount_usd` | Measurement | KPI: Sum = first-deposit volume, Average = average first deposit |
+| `crypto.trade.notional_usd` | Measurement | KPI: first-trade volume / average ticket |
+| `crypto.onboarding.seconds_since_signup` | Measurement | KPI: average time to first deposit / trade |
+| `crypto.signup.channel` | Filter | `organic`, `referral`, `paid_social`, `influencer` |
+| `crypto.customer.country` | Filter | `SG`, `MY`, `TH`, `ID`, `PH`, `VN` |
+| `crypto.deposit.method`, `crypto.asset`, `crypto.trade.side`, `crypto.kyc.status` | Filter | Break down by payment rail, coin, buy/sell, KYC result |
+
+To build the two journeys:
+
+1. Generate onboarding traffic for a few minutes. Each iteration is a brand-new customer, with
+   realistic drop-off: about 8% fail KYC, 70% of the rest deposit, and 70% of depositors trade.
+   ```bash
+   ./scripts/load-generator.sh --scenario crypto --rps 1 --duration 900
+   ```
+2. **Business Insights → Tag Classification**, pick your environment (`DEMO_ENVIRONMENT`, default
+   `demoBanking-rum`), and check the tags above are classified as listed. *Reclassify* any that
+   aren't, for example if `crypto.onboarding.id` landed under *Filter*.
+3. **Business Journeys → Create business journey → Create Business Journey Manually**, environment
+   `demoBanking-rum`. Business Insights doesn't use individual spans as APM events. It groups each
+   **trace** under its root `service:path` and attaches the tags of every span in it. All crypto
+   calls therefore arrive as one event, **`api-gateway:/api/crypto`**, and milestones are told apart
+   with tag filters. Use correlation ID `crypto.onboarding.id` on every milestone; don't use
+   `customer_id`, which also matches repeat deposits and trades.
+   - **Registration → First deposit:** milestone *Registered* = APM `api-gateway` /
+     `api-gateway:/api/crypto`, filter `crypto.kyc.status` = `VERIFIED`. Add a second event with
+     `= REJECTED` so failed KYC also counts as registered. Milestone *First Deposit* = same event,
+     filter `crypto.deposit.first` = `true`. KPI: *Sum* of `crypto.deposit.amount_usd`.
+   - **Registration → First deposit → First trade:** the same *Registered* and *First Deposit*
+     milestones, then *First Trade* filtered on `crypto.trade.first` = `true`. This shows whether
+     customers stall before funding or after. KPI: *Sum* of `crypto.trade.notional_usd`.
+
+   The editor's *Preview* checks a definition against the last few minutes of data before you save.
+4. **Activate** each journey. Journeys only process spans that arrive after activation, so keep
+   the load generator running.
+
+To tell the story, break the funnel and watch conversion fall between *Registered* and *First
+deposit*, then drill from the journey into the failing `crypto.deposit` traces in APM:
+
+```bash
+./scripts/fault-inject.sh error 0.5 crypto      # half of crypto requests fail
+./scripts/fault-inject.sh latency 3000 crypto   # or: slow deposits and trades
+./scripts/fault-inject.sh clear
+```
+
+Unlike the bank routes, the gateway lets `crypto-service` apply its own injected faults, so a
+`crypto` target really reaches deposits and trades. With target `all`, the gateway's own fault
+applies too, so crypto routes fail more often than the configured rate.
+
+Those faults fail requests *before* a milestone is recorded, so they show up as drop-offs. To show
+**errored milestones** instead (the journey's *Error rate*), use partial failures: the milestone is
+recorded, then a downstream call it depends on fails and the client gets a 502. Send the header
+`x-milestone-fault: signup`, `deposit`, `trade` (comma-separated) or `all`; the gateway forwards it
+to `crypto-service`.
+
+| Step | Failing span | Error | What already happened |
+|---|---|---|---|
+| `signup` | `crypto.idp_callback` (child of `crypto.kyc_verify`) | `identity_provider_timeout` | Account created and KYC verified, so a retry gets `username_taken` |
+| `deposit` | `crypto.ledger_sync` (child of `crypto.deposit.first`) | `ledger_sync_failed` | First deposit credited |
+| `trade` | `crypto.trade_confirm` (child of `crypto.trade.first`) | `trade_confirmation_failed` | First trade filled |
+
+```bash
+./scripts/load-generator.sh --scenario crypto --rps 1 --duration 600 --milestone-errors 20
+```
+
+`--milestone-errors 20` fails 20% of sign-ups, first deposits and first trades this way. Half of
+the customers whose first deposit fails retry once.
+
+The mobile app sends matching RUM custom events, so DXA journey maps and RUM-sourced journeys can
+use the same names. The `*first*` and sign-up events carry `crypto.onboarding.id` too:
+`crypto_signup_submit`, `crypto_signup_complete`, `crypto_asset_select`,
+`crypto_deposit_submit` / `_complete` / `_failed`, `crypto_first_deposit`,
+`crypto_trade_invalid`, `crypto_trade_submit` / `_complete` / `_failed`, `crypto_first_trade`.
+Custom metrics: `crypto_registrations_total`, `crypto_deposits_total`, `crypto_trades_total`,
+`crypto_deposit_amount_usd`, `crypto_trade_notional_usd`.
+
+**Upgrading an existing cluster:** `./scripts/build-images.sh && ./scripts/deploy.sh` adds
+`crypto-service`, then run `./scripts/splunk-instrumentation.sh instrument` so the new
+Deployment gets the Node agent. No database steps are needed, because the service creates its
+tables itself.
+
 ---
 
 ## Troubleshooting
@@ -632,6 +772,8 @@ same version as the RUM agent. The iOS recorder ships inside the agent pod. Repl
 | Logs not filterable by `service.name` | Container stdout only carries `k8s.container.name`. Re-run `./scripts/splunk-logs.sh`, which adds the `transform/set_log_service` processor |
 | Android build: `SDK location not found` | `export ANDROID_HOME="$HOME/Library/Android/sdk"` and re-run `./scripts/init-android.sh`, which writes `local.properties` |
 | Android app installs then dies immediately | Metro port clash. The Android app must use 8082; check `adb reverse --list` shows `tcp:8082 tcp:8082` |
+| No custom spans (`gateway.dashboard`, `crypto.*`) in APM and no `trace_id` in app logs | The app's `@opentelemetry/api` is newer than the one the injected agent registers, so it silently falls back to a no-op. `packages/common` pins it to `~1.9.0`; keep it at or below the agent's version (`kubectl exec deploy/api-gateway -- node -p "JSON.parse(require('fs').readFileSync('/otel-auto-instrumentation-nodejs/node_modules/@opentelemetry/api/package.json')).version"`) |
+| Services log `caching_sha2_password ... needs the server's RSA public key` | MySQL restarted and its auth cache is empty. The pool connects over TLS by default to avoid this; set `DB_TLS=false` only for a MySQL without TLS |
 
 ### RUM shows nothing
 
@@ -666,7 +808,7 @@ Work through these in order.
 ## Repository layout
 
 ```
-services/      npm workspace: packages/common + apps/{api-gateway,auth,account,transfer}
+services/      npm workspace: packages/common + apps/{api-gateway,auth,account,transfer,crypto}
 k8s/           kustomize base + demo overlay; mysql data tier; dbmon collector overlay
 scripts/       build / deploy / smoke-test / load / fault-inject + splunk-*.sh
 app-ios/       React Native iOS app

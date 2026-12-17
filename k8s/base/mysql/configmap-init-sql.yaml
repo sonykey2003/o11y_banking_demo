@@ -54,6 +54,10 @@ data:
       INDEX idx_transfers_status (status)
     );
 
+    -- The crypto brand's tables (crypto_users, crypto_balances, crypto_deposits,
+    -- crypto_orders) are created and seeded by crypto-service at startup, so they also
+    -- appear on volumes initialised before that service existed.
+
     -- Seed accounts
     INSERT INTO accounts (id, customer_id, type, name, currency, balance) VALUES
       ('ACC-1001','CUST-0001','SAVINGS','Everyday Savings','SGD',12500.50),

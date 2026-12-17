@@ -31,7 +31,7 @@ DRY_RUN=0
 ENV_FILE="${DEMO_ENV_FILE:-${DEFAULT_ENV_FILE}}"
 
 # Node.js services that get auto-instrumented.
-NODE_SERVICES=(api-gateway auth-service account-service transfer-service)
+NODE_SERVICES=(api-gateway auth-service account-service transfer-service crypto-service)
 INJECT_ANNOTATION="instrumentation.opentelemetry.io/inject-nodejs"
 HELM_REPO_NAME="splunk-otel-collector-chart"
 HELM_REPO_URL="https://signalfx.github.io/splunk-otel-collector-chart"

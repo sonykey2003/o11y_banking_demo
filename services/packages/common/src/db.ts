@@ -14,6 +14,11 @@ export const pool = mysql.createPool({
   database: env('DB_NAME', 'bankdb'),
   waitForConnections: true,
   connectionLimit: 10,
+  // MySQL 8.4 users authenticate with caching_sha2_password. After a MySQL restart its
+  // auth cache is empty, and the full handshake is refused over plaintext. TLS (with the
+  // server's auto-generated, self-signed cert, hence no verification) fixes that.
+  // Set DB_TLS=false for a server without TLS.
+  ssl: env('DB_TLS', 'true') === 'false' ? undefined : { rejectUnauthorized: false },
   // Return DECIMAL/BIGINT as JS numbers for this demo (values are small).
   decimalNumbers: true,
 });

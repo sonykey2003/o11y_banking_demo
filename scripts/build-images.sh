@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 IMAGE_PREFIX="localhost/sea-bank-demo"
 VERSION="0.1.0"
-SERVICES=(api-gateway auth-service account-service transfer-service)
+SERVICES=(api-gateway auth-service account-service transfer-service crypto-service)
 
 echo "==> Building SEA Bank demo images (prefix: ${IMAGE_PREFIX}, version: ${VERSION})"
 

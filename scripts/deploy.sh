@@ -32,10 +32,10 @@ echo "==> Setting DEPLOYMENT_ENVIRONMENT=${ENVIRONMENT}"
 kubectl patch configmap sea-bank-demo-config -n "${NAMESPACE}" --type merge \
   -p "{\"data\":{\"DEPLOYMENT_ENVIRONMENT\":\"${ENVIRONMENT}\"}}" >/dev/null
 kubectl rollout restart deployment -n "${NAMESPACE}" \
-  auth-service account-service transfer-service api-gateway >/dev/null
+  auth-service account-service transfer-service crypto-service api-gateway >/dev/null
 
 echo "==> Waiting for rollouts..."
-for d in auth-service account-service transfer-service api-gateway; do
+for d in auth-service account-service transfer-service crypto-service api-gateway; do
   kubectl rollout status "deployment/${d}" -n "${NAMESPACE}" --timeout=120s
 done
 

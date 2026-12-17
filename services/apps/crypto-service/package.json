@@ -1,0 +1,22 @@
+{
+  "name": "@sea-bank/crypto-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Crypto exchange brand for the SEA Bank demo: sign-up, wallet, deposits, market orders and the onboarding business-journey milestones.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "dev": "SERVICE_NAME=crypto-service tsx watch src/index.ts"
+  },
+  "dependencies": {
+    "@sea-bank/common": "*",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
