@@ -39,7 +39,9 @@ fi
 
 # The AppDynamics pods declare deployment targets of 11.0/13.0; Xcode 16+ rejects
 # anything below 15.0, so raise every pod target before `pod install` links them.
-XCODE_MAJOR="$(xcodebuild -version 2>/dev/null | head -1 | sed -E 's/Xcode ([0-9]+).*/\1/')"
+# sed (not `head -1`) picks line 1: head closes the pipe early, xcodebuild dies of
+# SIGPIPE, and pipefail + set -e silently abort the script.
+XCODE_MAJOR="$(xcodebuild -version 2>/dev/null | sed -nE '1s/Xcode ([0-9]+).*/\1/p' || true)"
 PODFILE="${APP_DIR}/ios/Podfile"
 MIN_IOS="15.1"
 if [[ -f "${PODFILE}" ]] && ! grep -q 'IPHONEOS_DEPLOYMENT_TARGET' "${PODFILE}"; then
